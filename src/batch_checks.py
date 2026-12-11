@@ -97,7 +97,7 @@ def rule_base(box, ctx):
 
 
 def rule_size(box, ctx):
-    bounds = [(low * 0.85, high * 1.15) for low, high in SIZES[box["label"]]]
+    bounds = SIZES[box["label"]]
     return ["E3"] if any(not low <= box[k] <= high for k, (low, high) in zip("lwh", bounds)) else []
 
 
@@ -108,23 +108,203 @@ def rule_points(box, ctx):
 
 # ---- Lot rules. Each returns {"flag", "type", "evidence"}. ----
 
-def batch_rule_base(lot, ctx):
-    """Example: median box base per class against REF_BASE. Threshold 0.25 m is a placeholder."""
-    evidence, flag = {}, False
-    for cls, ref in REF_BASE.items():
-        values = [base(b) for b in lot if b["label"] == cls]
-        if len(values) < 5:
+# ---- BTSD T3: audit plan thresholds and evidence (no automatic fixes). ----
+BTSD_MIN_N = 10
+BTSD_MIN_FRAMES = 3
+BTSD_MIN_SHARE = 0.60
+BTSD_SIZE_SHIFT = 0.15
+BTSD_RATE_SHIFT = 0.20
+
+
+def _median(v):
+    return float(statistics.median(v)) if len(v) else None
+
+
+def _mad(v):
+    m = _median(v)
+    return _median([abs(x-m) for x in v]) if m is not None else None
+
+
+def _enough(rows):
+    return len(rows) >= BTSD_MIN_N and len({b['frame'] for b, _ in rows}) >= BTSD_MIN_FRAMES
+
+
+def _ground(b, ctx):
+    g = ctx.ground_z(b)
+    return None if g is None or not math.isfinite(g) else g
+
+
+def _xy(b, ctx):
+    # Visible returns are a proxy, not the actual object center. Exclude ground and occluded boxes.
+    if b.get('occluded', False):
+        return None
+    g = _ground(b, ctx)
+    if g is None:
+        return None
+    pts = ctx.points_in(b)
+    pts = pts[np.isfinite(pts[:, :3]).all(axis=1) & (pts[:, 2] > g + 0.2)]
+    if len(pts) < 20:
+        return None
+    return [float(x) for x in np.median(pts[:, :2], axis=0) - [b['x'], b['y']]]
+
+
+def _yaw(b, ctx):
+    if b['label'] != 'Cyclist':
+        return None
+    cars = [a for a in ctx.neighbors(b, 8) if a['label'] == 'Car']
+    if not cars:
+        return None
+    a = min(cars, key=lambda a: math.hypot(a['x']-b['x'], a['y']-b['y']))
+    return abs(math.degrees((b['yaw']-a['yaw']+math.pi) % math.tau-math.pi))
+
+
+def _outside(b):
+    return any(not lo <= b[k] <= hi for k, (lo, hi) in zip('lwh', SIZES[b['label']]))
+
+
+def rule_center_proxy(box, ctx):
+    d = _xy(box, ctx)
+    return ['E7'] if d is not None and math.hypot(*d) > .3 else []
+
+
+def rule_yaw_proxy(box, ctx):
+    d = _yaw(box, ctx)
+    return ['E1'] if d is not None and d > 135 else []
+
+
+def _samples(rows, score):
+    # Candidates only, not a claim of errors or a count of opened boxes.
+    ranked = sorted(rows, key=lambda r: (-score(r[1]), r[0]['frame'], r[0]['box_id']))
+    selected, seen = [], set()
+    for b, v in ranked:
+        if b['frame'] not in seen:
+            selected.append((b, v)); seen.add(b['frame'])
+        if len(selected) == 3:
+            break
+    if len(selected) < 3:
+        used = {(b['frame'], b['box_id']) for b, _ in selected}
+        selected.extend((b,v) for b,v in ranked if (b['frame'], b['box_id']) not in used)
+    return [{'frame':b['frame'], 'box_id':b['box_id'], 'value':v} for b,v in selected[:3]]
+
+
+def _groups(boxes):
+    return {c:[b for b in boxes if b['label']==c] for c in SIZES}
+
+
+def _stats(boxes, ctx):
+    out = {}
+    for c, group in _groups(boxes).items():
+        if not group:
             continue
-        median = round(statistics.median(values), 3)
-        evidence[f"median_base_{cls.lower()}"] = median
-        evidence[f"n_{cls.lower()}"] = len(values)
-        if abs(median - ref) > 0.25:
-            flag = True
-            evidence[f"ref_{cls.lower()}"] = ref
-    return {"flag": flag, "type": "L-Z" if flag else "L-NONE", "evidence": evidence}
+        z, xy, yaw = [], [], []
+        for b in group:
+            g = _ground(b, ctx)
+            if g is not None: z.append((b, base(b)-g))
+            d = _xy(b, ctx)
+            if d is not None: xy.append((b,d))
+            a = _yaw(b,ctx)
+            if a is not None: yaw.append((b,a))
+        sizes = [(b,[b[k] for k in 'lwh']) for b in group]
+        med_z = _median([v for _,v in z])
+        med_xy = [_median([v[i] for _,v in xy]) for i in range(2)] if xy else None
+        norm_xy = math.hypot(*med_xy) if med_xy is not None else None
+        same_z = (sum(v*math.copysign(1,med_z) > .3 for _,v in z)/len(z)) if z else None
+        same_xy = (sum((v[0]*med_xy[0]+v[1]*med_xy[1])/(math.hypot(*v)*norm_xy) >= math.sqrt(.5)
+                       for _,v in xy if math.hypot(*v) > .3)/len(xy)) if norm_xy and xy else (0.0 if xy else None)
+        bases = [base(b) for b in group]
+        out[c] = {'n':len(group), 'frames':len({b['frame'] for b in group}),
+            'median_base':_median(bases), 'mad_base':_mad(bases), 'ref_base':REF_BASE[c],
+            'ground_n':len(z), 'ground_frames':len({b['frame'] for b,_ in z}), 'ground_eligible':_enough(z),
+            'ground_median':med_z, 'ground_mad':_mad([v for _,v in z]), 'ground_same_share':same_z,
+            'ground_candidates':_samples(z,lambda v:v*math.copysign(1,med_z)),
+            'size_eligible':_enough(sizes), 'size_median':[_median([b[k] for b in group]) for k in 'lwh'],
+            'size_mad':[_mad([b[k] for b in group]) for k in 'lwh'], 'outside_rate':sum(_outside(b) for b in group)/len(group),
+            'size_candidates':_samples(sizes,lambda v:sum(max(lo-x, x-hi,0)/max(lo,1e-9) for x,(lo,hi) in zip(v,SIZES[c]))),
+            'xy_n':len(xy), 'xy_frames':len({b['frame'] for b,_ in xy}), 'xy_eligible':_enough(xy),
+            'xy_median':med_xy, 'xy_norm':norm_xy, 'xy_mad':[_mad([v[i] for _,v in xy]) for i in range(2)] if xy else None,
+            'xy_same_share':same_xy, 'xy_candidates':_samples(xy,lambda v:(v[0]*med_xy[0]+v[1]*med_xy[1])/norm_xy if norm_xy else math.hypot(*v)),
+            'yaw_n':len(yaw), 'yaw_frames':len({b['frame'] for b,_ in yaw}), 'yaw_eligible':_enough(yaw),
+            'yaw_reverse_rate':sum(v>135 for _,v in yaw)/len(yaw) if yaw else None,
+            'yaw_candidates':_samples(yaw,lambda v:v)}
+    return out
 
 
-# Add batch_rule_* for the other lot-level types you planned (L-YAW, L-SIZE, L-XY, ...).
+def _peers(ctx, cls, metric, eligible):
+    return [stats[cls][metric] for name,stats in ctx.all_stats.items()
+            if name != ctx.lot_name and cls in stats and stats[cls][eligible] and stats[cls][metric] is not None]
+
+
+def _result(kind, evidence, triggered):
+    evidence['triggered_classes'] = triggered
+    return {'flag':bool(triggered), 'type':kind if triggered else 'L-NONE', 'evidence':evidence}
+
+
+def batch_rule_base(lot, ctx):
+    ev, hit = {}, []
+    for c,s in ctx.stats.items():
+        peer = _median(_peers(ctx,c,'ground_median','ground_eligible'))
+        m = s['ground_median']
+        candidate = s['ground_eligible'] and abs(m) > .3 and s['ground_same_share'] >= .6
+        unique = bool(candidate and peer is not None and abs(m-peer) > .3)
+        ev[c] = {k:s[k] for k in ('median_base','mad_base','ref_base','ground_n','ground_frames','ground_eligible','ground_median','ground_mad','ground_same_share','ground_candidates')}
+        ev[c].update(peer_median=peer, absolute_reference_delta=s['median_base']-s['ref_base'], candidate=candidate, distinct_from_peers=unique, peer_missing=peer is None)
+        if candidate: hit.append(c)
+    return _result('L-Z',ev,hit)
+
+
+def batch_rule_size(lot, ctx):
+    ev, hit = {}, []
+    for c,s in ctx.stats.items():
+        pp = _peers(ctx,c,'size_median','size_eligible')
+        med = [_median([v[i] for v in pp]) for i in range(3)] if pp else None
+        rate = _median(_peers(ctx,c,'outside_rate','size_eligible'))
+        delta = [s['size_median'][i]/med[i]-1 for i in range(3)] if med else None
+        rate_delta = s['outside_rate']-rate if rate is not None else None
+        candidate = bool(s['size_eligible'] and ((delta is not None and max(map(abs,delta)) > .15) or (rate_delta is not None and rate_delta > .20)))
+        ev[c] = {k:s[k] for k in ('n','frames','size_eligible','size_median','size_mad','outside_rate','size_candidates')}
+        ev[c].update(peer_median=med, peer_outside_rate=rate, relative_shift=delta, outside_rate_delta=rate_delta, candidate=candidate, peer_missing=not bool(pp))
+        if candidate and delta is not None and max(map(abs,delta)) > .15:
+            axis=max(range(3),key=lambda i:abs(delta[i]))
+            ev[c]['size_candidates']=_samples([(b,[b[k] for k in 'lwh']) for b in lot if b['label']==c],lambda v:(v[axis]/med[axis]-1)*math.copysign(1,delta[axis]))
+        if candidate: hit.append(c)
+    return _result('L-SIZE',ev,hit)
+
+
+def batch_rule_center(lot, ctx):
+    ev, hit = {}, []
+    for c,s in ctx.stats.items():
+        pp = _peers(ctx,c,'xy_median','xy_eligible')
+        peer = [_median([v[i] for v in pp]) for i in range(2)] if pp else None
+        d = math.dist(s['xy_median'],peer) if peer is not None and s['xy_median'] is not None else None
+        candidate = bool(s['xy_eligible'] and s['xy_norm'] > .3 and s['xy_same_share'] >= .6)
+        ev[c] = {k:s[k] for k in ('xy_n','xy_frames','xy_eligible','xy_median','xy_norm','xy_mad','xy_same_share','xy_candidates')}
+        ev[c].update(peer_median=peer, peer_delta=d, candidate=candidate, distinct_from_peers=bool(candidate and d is not None and d>.3), peer_missing=peer is None)
+        if candidate: hit.append(c)
+    return _result('L-XY',ev,hit)
+
+
+def batch_rule_heading(lot, ctx):
+    ev, hit = {}, []
+    if 'Cyclist' in ctx.stats:
+        c='Cyclist'; s=ctx.stats[c]
+        peer=_median(_peers(ctx,c,'yaw_reverse_rate','yaw_eligible'))
+        rate=s['yaw_reverse_rate']; delta=rate-peer if rate is not None and peer is not None else None
+        candidate=bool(s['yaw_eligible'] and delta is not None and delta >= .20)
+        ev[c]={k:s[k] for k in ('yaw_n','yaw_frames','yaw_eligible','yaw_reverse_rate','yaw_candidates')}
+        ev[c].update(peer_rate=peer, rate_delta=delta, candidate=candidate, needs_camera_confirmation=True)
+        if candidate: hit.append(c)
+    return _result('L-YAW',ev,hit)
+
+
+def _flag_rates(boxes, rows):
+    tested={'E1','E2','E3','E6','E7'}
+    out={}
+    for c, group in _groups(boxes).items():
+        if not group: continue
+        out[c] = {code:len({(r[1],r[2]) for r in rows if r[3]==c and r[4]==code})/len(group)
+                  if code in tested and (code!='E1' or c=='Cyclist') else None for code in (f'E{i}' for i in range(1,9))}
+    return out
+
 
 
 def read_lot(path):
@@ -145,7 +325,7 @@ def read_lot(path):
             if math.hypot(box["x"], box["y"]) > MAX_RANGE:
                 continue
             boxes.append(dict(box, frame=frame, label=raw["label"], score=raw.get("score"),
-                              box_id=f"p{n}"))
+                              box_id=f"p{n}", occluded=str(raw.get("occluded", False)).lower() in {"1", "true"}))
     return boxes
 
 
@@ -177,23 +357,39 @@ def run(lots):
     box_rules = [(n, f) for n, f in globals().items() if n.startswith("rule_") and callable(f)]
     lot_rules = [(n, f) for n, f in globals().items() if n.startswith("batch_rule_") and callable(f)]
     report, flags, table = [], [], []
-    for name, (lot_dir, path) in lots.items():
-        boxes = read_lot(path)
-        ctx = LotContext(lot_dir, boxes)
+    contexts = {name: LotContext(lot_dir, read_lot(path)) for name, (lot_dir,path) in lots.items()}
+    all_stats = {name: _stats([b for group in ctx.by_frame.values() for b in group],ctx) for name,ctx in contexts.items()}
+    for name, ctx in contexts.items():
+        boxes = [b for group in ctx.by_frame.values() for b in group]
+        ctx.lot_name, ctx.stats, ctx.all_stats = name, all_stats[name], all_stats
+        start_flags = len(flags)
         for box in boxes:
             for rule_name, rule in box_rules:
                 flags.extend((name, box["frame"], box["box_id"], box["label"], code, rule_name)
                              for code in rule(box, ctx))
-        entries = []
+        entries, metrics = [], {}
         for rule_name, rule in lot_rules:
             result = rule(boxes, ctx)
             if result.get("type") not in LOT_TYPES or not isinstance(result.get("evidence", {}), dict):
                 raise ValueError(f"{rule_name} trả type ngoài {LOT_TYPES} hoặc evidence không phải dict")
+            metrics[rule_name] = result.get("evidence", {})
             if result.get("flag"):
                 entries.append({"lot": name, "flag": True, "type": result["type"],
                                 "evidence": result.get("evidence", {}), "rule": rule_name})
-        report.extend(entries or [{"lot": name, "flag": False, "type": "L-NONE", "evidence": {}}])
+        # Keep all metric evidence, including unflagged and missing measurements.
+        metrics["flag_rates_all_boxes"] = _flag_rates(boxes, flags[start_flags:])
+        for entry in entries or [{"lot":name,"flag":False,"type":"L-NONE","evidence":{}}]:
+            entry = dict(entry, evidence=dict(entry["evidence"]))
+            entry["evidence"]["all_metrics"] = {k:v for k,v in metrics.items() if k != entry.get("rule")}
+            report.append(entry)
         table.extend(class_table(name, boxes))
+    rates = {e["lot"]:e["evidence"]["all_metrics"]["flag_rates_all_boxes"] for e in report}
+    for entry in report:
+        name = entry["lot"]
+        peers = {}
+        for cls, codes in rates[name].items():
+            peers[cls] = {code:_median([rs[cls][code] for other,rs in rates.items() if other!=name and cls in rs and rs[cls][code] is not None and all_stats[other][cls]["size_eligible"]]) for code in codes}
+        entry["evidence"]["all_metrics"]["flag_rates_peer_median"] = peers
     return report, flags, table
 
 
