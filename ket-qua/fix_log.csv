@@ -1,0 +1,6 @@
+lot,scope,class,param,value,reason,n_boxes,before,after,rechecked
+lo2,batch,Cyclist,height,x1.188 if h<1.4 and range<=50m,Selective Correction V5,10,27 flags,23 flags,
+lo4,batch,Car,scale_lwh,1.141/1.168/1.174; keep-base,Anisotropic Scale,135,277 flags,212 flags,
+lo5,batch,Pedestrian,scale_l+dz,0.733/-0.325m,Size and Ground Correction,10,15 flags,9 flags,
+lo6,batch,Car,adaptive_dz,0 to -0.439m; target=0.07913,Adaptive Z,118,252 flags,188 flags,
+lo6,batch,Cyclist,adaptive_dz,0 to -0.439m; target=0.11612,Adaptive Z,52,55 flags,38 flags,

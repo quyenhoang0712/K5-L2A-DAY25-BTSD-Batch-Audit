@@ -10,10 +10,10 @@ Mỗi người sử dụng đúng mã vai trong mọi nhật ký. T4 có 3 vòng
 
 | MSSV | Họ và tên | Mã vai | Phần việc |
 | --- | --- | --- | --- |
-| 2A202603082 | Hoàng Quang Quyền | P1 | Nhóm trưởng, Script & Algorithm |
-| 2A202603172 | Hoàng Kim Chi | P2 | Guideline & Audit Plan |
-| 2A202603092 | Hồ Đăng Mạnh | P3 | Audit Log & Model Defect |
-| 2A202603085 | Phạm Gia Bách | P4 | QC & Decision |
+| 202603082 | Hoàng Quang Quyền | P1 | Nhóm trưởng, Script & Algorithm |
+| 202603172 | Hoàng Kim Chi | P2 | Guideline & Audit Plan |
+| 202603092 | Hồ Đăng Mạnh | P3 | Audit Log & Model Defect |
+| 202603085 | Phạm Gia Bách | P4 | QC & Decision |
 
 ## Chia vòng
 
@@ -45,3 +45,12 @@ Mỗi người sử dụng đúng mã vai trong mọi nhật ký. T4 có 3 vòng
 - QC cuối thực hiện riêng, tối thiểu 60 box.
 - Mỗi người ghi một quyết định mình đã đổi sau khi mở box, đưa vào slide 4.
 - Tuân thủ [RULES](RULES.md) và các mốc Git trong [SUBMISSION](SUBMISSION.md).
+
+## Đối chiếu MSSV gốc
+
+Mã số trong bảng Thành viên dùng cho labkit.
+
+- 202603082: 2A202603082
+- 202603172: 2A202603172
+- 202603092: 2A202603092
+- 202603085: 2A202603085

@@ -1,0 +1,88 @@
+{
+  "group": "BTSD",
+  "lots": {
+    "lo1": {
+      "flag": false,
+      "type": "L-NONE",
+      "scope": "",
+      "fix": {},
+      "evidence": "Auto QC: n=9; chinh=8; nang=0; repeat=E2 3/9; batch remaining=L-NONE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 0,
+      "final_file": ""
+    },
+    "lo2": {
+      "flag": true,
+      "type": "L-SIZE",
+      "scope": "Cyclist",
+      "fix": {
+        "scale_h": 1.188,
+        "condition": "h < 1.4 and range <= 50",
+        "max_h": 1.75
+      },
+      "evidence": "Auto QC: n=10; chinh=6; nang=0; repeat=E7 3/10; batch remaining=L-SIZE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 0,
+      "final_file": "lo2_fixed.json"
+    },
+    "lo3": {
+      "flag": false,
+      "type": "L-NONE",
+      "scope": "",
+      "fix": {},
+      "evidence": "Auto QC: n=10; chinh=8; nang=0; repeat=E7 5/10; batch remaining=L-NONE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 0,
+      "final_file": ""
+    },
+    "lo4": {
+      "flag": true,
+      "type": "L-SIZE",
+      "scope": "Car",
+      "fix": {
+        "scale_l": 1.141,
+        "scale_w": 1.168,
+        "scale_h": 1.174,
+        "keep_base": true
+      },
+      "evidence": "Auto QC: n=10; chinh=10; nang=0; repeat=E3 4/10; batch remaining=L-NONE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 0,
+      "final_file": "lo4_fixed.json"
+    },
+    "lo5": {
+      "flag": true,
+      "type": "L-SIZE",
+      "scope": "Pedestrian",
+      "fix": {
+        "scale_l": 0.733,
+        "dz": -0.325
+      },
+      "evidence": "Auto QC: n=10; chinh=8; nang=0; repeat=E7 4/10; batch remaining=L-NONE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 2,
+      "final_file": "lo5_fixed.json"
+    },
+    "lo6": {
+      "flag": true,
+      "type": "L-Z",
+      "scope": "Car,Cyclist",
+      "fix": {
+        "adaptive_dz": true,
+        "max_shift": 0.439,
+        "target_car": 0.07913,
+        "target_cyclist": 0.11612
+      },
+      "evidence": "Auto QC: n=11; chinh=9; nang=0; repeat=E2 4/11; batch remaining=L-NONE",
+      "verdict": "Rework",
+      "root_cause": "model",
+      "opened": 4,
+      "final_file": "lo6_fixed.json"
+    }
+  }
+}
