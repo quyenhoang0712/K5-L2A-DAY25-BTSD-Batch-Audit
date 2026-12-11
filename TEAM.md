@@ -3,17 +3,18 @@
 - Mã nhóm: BTSD
 - Lớp: L2A
 - Nhóm trưởng: Hoàng Quang Quyền
+- Quy ước MSSV: sử dụng 5 số cuối, giữ số 0 ở đầu.
 
-Mỗi người sử dụng đúng mã vai trong mọi nhật ký. T4 có 3 vòng, sau mỗi vòng lô chuyển sang người kế tiếp, đảm bảo mỗi lô được xử lý bởi 3 thành viên khác nhau.
+Mỗi người sử dụng đúng mã vai trong mọi nhật ký. T4 có 3 vòng, sau mỗi vòng lô chuyển sang người kế tiếp, đảm bảo mỗi lô được phân công cho 3 thành viên khác nhau.
 
 ## Thành viên
 
 | MSSV | Họ và tên | Mã vai | Phần việc |
 | --- | --- | --- | --- |
-| 202603082 | Hoàng Quang Quyền | P1 | Nhóm trưởng, Script & Algorithm |
-| 202603172 | Hoàng Kim Chi | P2 | Guideline & Audit Plan |
-| 202603092 | Hồ Đăng Mạnh | P3 | Audit Log & Model Defect |
-| 202603085 | Phạm Gia Bách | P4 | QC & Decision |
+| 03082 | Hoàng Quang Quyền | P1 | Nhóm trưởng, Script & Algorithm |
+| 03172 | Hoàng Kim Chi | P2 | Guideline & Audit Plan |
+| 03092 | Hồ Đăng Mạnh | P3 | Audit Log & Model Defect |
+| 03085 | Phạm Gia Bách | P4 | QC & Decision |
 
 ## Chia vòng
 
@@ -45,12 +46,3 @@ Mỗi người sử dụng đúng mã vai trong mọi nhật ký. T4 có 3 vòng
 - QC cuối thực hiện riêng, tối thiểu 60 box.
 - Mỗi người ghi một quyết định mình đã đổi sau khi mở box, đưa vào slide 4.
 - Tuân thủ [RULES](RULES.md) và các mốc Git trong [SUBMISSION](SUBMISSION.md).
-
-## Đối chiếu MSSV gốc
-
-Mã số trong bảng Thành viên dùng cho labkit.
-
-- 202603082: 2A202603082
-- 202603172: 2A202603172
-- 202603092: 2A202603092
-- 202603085: 2A202603085
